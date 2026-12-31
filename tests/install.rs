@@ -1,6 +1,6 @@
-//! The README's Linux install commands, run against a throw-away home folder
-//! with a stand-in `curl`. Nothing of the real home is read or written, and
-//! nothing is downloaded.
+//! `install.sh`, and the README's manual Linux install commands, run against a
+//! throw-away home folder with a stand-in `curl`. Nothing of the real home is
+//! read or written, and nothing is downloaded.
 
 #![cfg(target_os = "linux")]
 
@@ -49,10 +49,7 @@ impl Setup {
         for folder in ["assets", "stub", "tmp", "home"] {
             fs::create_dir_all(dir.join(folder)).unwrap();
         }
-        let readme = include_str!("../README.md");
-        let script = readme.split("\n```bash\n").nth(1).unwrap();
-        let script = script.split("\n```\n").next().unwrap();
-        fs::write(dir.join("install.sh"), format!("{script}\n")).unwrap();
+        fs::write(dir.join("install.sh"), include_str!("../install.sh")).unwrap();
         let setup = Setup(dir);
         for arch in ["x86_64", "aarch64"] {
             setup.asset(&format!("ai-stat-linux-{arch}"), PROGRAM);
@@ -145,7 +142,7 @@ impl Setup {
 
     /// Run the installer: (succeeded, stdout and stderr).
     fn run(&self) -> (bool, String) {
-        let out = Command::new("bash")
+        let out = Command::new("sh")
             .arg(self.0.join("install.sh"))
             .env_clear()
             .env("HOME", self.0.join("home"))
@@ -443,4 +440,66 @@ fn a_linked_skill_copy_is_left_alone() {
     assert_eq!(setup.read("checkout/SKILL.md"), OLD_SKILL);
     assert_eq!(setup.read("checkout/REFERENCE.md"), "my reference");
     assert_eq!(setup.read(".claude/skills/ai-stat/SKILL.md"), OLD_SKILL);
+}
+
+#[test]
+fn the_installer_works_when_piped_to_sh() {
+    let setup = Setup::new("piped");
+    setup.mkdir(".claude");
+    // As with `curl ... | sh`: the script arrives on standard input.
+    let script = fs::File::open(setup.0.join("install.sh")).unwrap();
+    let out = Command::new("sh")
+        .stdin(script)
+        .env_clear()
+        .env("HOME", setup.0.join("home"))
+        .env("TMPDIR", setup.0.join("tmp"))
+        .env("ASSETS", setup.0.join("assets"))
+        .env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", setup.0.join("stub").display()),
+        )
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned();
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("Claude: skill installed"), "{text}");
+    setup.assert_new();
+}
+
+#[test]
+fn the_readme_one_liners_name_the_release_scripts() {
+    let readme = include_str!("../README.md");
+    let section = readme.split("## Recommended install\n").nth(1).unwrap();
+    let section = section.split("\n## ").next().unwrap();
+    assert!(
+        section.contains(
+            "curl -fsSL https://github.com/livi-live/ai-stat/releases/latest/download/install.sh | sh"
+        ),
+        "{section}"
+    );
+    assert!(
+        section.contains(
+            "irm https://github.com/livi-live/ai-stat/releases/latest/download/install.ps1 | iex"
+        ),
+        "{section}"
+    );
+    // The long installer text is no longer pasted into the README.
+    assert!(
+        !readme.contains("\n```bash\n"),
+        "README still has a bash block"
+    );
+    assert!(
+        Path::new("install.sh").is_file()
+            || Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("install.sh")
+                .is_file()
+    );
+    assert!(Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("install.ps1")
+        .is_file());
+    let ps1 = include_str!("../install.ps1");
+    assert!(
+        ps1.starts_with("& {"),
+        "install.ps1 should be a script block so iex can run it"
+    );
 }

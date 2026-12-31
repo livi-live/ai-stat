@@ -12,12 +12,42 @@ to help you decide.
 
 ## Recommended install
 
-One command installs the latest release: the program, and the
-[agent skill](#agent-skill) for Claude Code, Codex and Grok. It downloads over
-HTTPS from the public [releases](https://github.com/livi-live/ai-stat/releases),
-with `curl` on Linux and `Invoke-WebRequest` on Windows; no account is needed.
-Run it again to update.
-The installer never asks for admin rights (no `sudo`, no UAC prompt).
+**Linux** (x86-64 or ARM64; there is no macOS binary, so build from source there):
+
+```sh
+curl -fsSL https://github.com/livi-live/ai-stat/releases/latest/download/install.sh | sh
+```
+
+**Windows** (x86-64 or ARM64, PowerShell):
+
+```powershell
+irm https://github.com/livi-live/ai-stat/releases/latest/download/install.ps1 | iex
+```
+
+Each command installs the latest release: the program, and the
+[agent skill](#agent-skill) for Claude Code, Codex and Grok. The program goes in
+`~/.local/bin` (Windows: `%LOCALAPPDATA%\Programs\ai-stat`). The skill goes in
+`~/.agents/skills/ai-stat`, with a link from each of those tools you have. The
+installer never asks for admin rights (no `sudo`, no UAC prompt). Run the same
+command again to update.
+
+To read a script before running it, open [`install.sh`](install.sh) or
+[`install.ps1`](install.ps1) in this repository. You can also download the script,
+read it, and then run it:
+
+```sh
+curl -fsSL -o install.sh https://github.com/livi-live/ai-stat/releases/latest/download/install.sh
+less install.sh
+sh install.sh
+```
+
+On Windows, to leave your `PATH` unchanged, set this before running the installer:
+
+```powershell
+$env:AI_STAT_NO_PATH = '1'
+```
+
+### What the installer does
 
 It checks the downloads against their checksums. These come from the same
 release as the files, so they show that a download arrived intact; that it is
@@ -47,491 +77,6 @@ keeps an old file from going back, the installer says where the old one is.
 Where a file or folder cannot be replaced, it prints what you can run yourself
 before trying again; it never runs that for you. On Windows, an old program that is still running may not be
 removable afterwards: the installer then names the leftover file.
-
-On Windows, to have your `PATH` neither read nor changed, set this before pasting
-the commands:
-
-```powershell
-$env:AI_STAT_NO_PATH = '1'
-```
-
-**Linux** (x86-64 or ARM64, bash; there is no macOS binary, so build from source there):
-
-```bash
-(
-set -eu
-case "$(uname -sm)" in
-  "Linux x86_64") bin=ai-stat-linux-x86_64 ;;
-  "Linux aarch64") bin=ai-stat-linux-aarch64 ;;
-  *) echo "No release binary for this system. Build from source instead." >&2; exit 1 ;;
-esac
-tmp=$(mktemp -d)
-committed=no
-kinds=() paths=() works=() ids=() notes=()
-say() { notes+=("$1"); }
-record() { kinds+=("$1"); paths+=("$2"); works+=("$3"); ids+=("${4:-}"); }
-id_of() { stat -c %d:%i "$1" 2>/dev/null; }
-# True only for a file or link that this run put there.
-mine() { [ -n "$2" ] && [ "$(id_of "$1")" = "$2" ]; }
-undo() {
-  local i p w id ok=yes
-  for ((i = ${#kinds[@]} - 1; i >= 0; i--)); do
-    p=${paths[i]} w=${works[i]} id=${ids[i]}
-    case ${kinds[i]} in
-      file)
-        if [ -n "$w" ] && { [ -e "$w/old" ] || [ -L "$w/old" ]; }; then
-          if mine "$p" "$id"; then mv -fT "$w/old" "$p"; else mv -nT "$w/old" "$p"; fi
-          if [ -e "$w/old" ] || [ -L "$w/old" ]; then
-            ok=no
-            echo "Could not restore $p. The previous file is $w/old" >&2
-          fi
-        elif mine "$p" "$id"; then
-          rm -f "$p" || ok=no
-        fi ;;
-      dir) rmdir "$p" 2>/dev/null || true ;;
-      tree) rm -rf "$p" || ok=no ;;
-    esac
-    if [ -n "$w" ]; then rm -f "$w/new"; rmdir "$w" 2>/dev/null || true; fi
-  done
-  [ "$ok" = yes ]
-}
-finish() {
-  status=$?
-  trap '' HUP INT TERM
-  set +e
-  if [ "$committed" = no ]; then
-    if undo; then
-      echo "Install failed: nothing is left changed." >&2
-    else
-      echo "Install failed, and not everything could be restored (see above)." >&2
-    fi
-    [ "$status" -ne 0 ] || status=1
-  fi
-  rm -rf "$tmp"
-  exit "$status"
-}
-trap finish EXIT
-trap 'exit 130' HUP INT TERM
-# Only prints what to run: the installer never asks for more rights itself.
-cannot() {
-  local folder=${1%/*}
-  echo "Cannot replace or create $1" >&2
-  if [ -d "$1" ] && [ ! -L "$1" ] && [ -w "$folder" ]; then
-    printf 'It is a folder. Move it away, for example:\n  mv %q %q\n' "$1" "$1.moved" >&2
-  elif [ -d "$folder" ] && [ ! -w "$folder" ]; then
-    if [ -O "$folder" ]; then
-      printf 'Its folder is read-only. To allow writing, run:\n  chmod u+w %q\n' "$folder" >&2
-    else
-      printf 'Its folder belongs to another user. To take it back, run:\n  sudo chown %q %q\n' "$(id -un)" "$folder" >&2
-    fi
-  elif [ "${2:-}" = taken ] && { [ -e "$1" ] || [ -L "$1" ]; }; then
-    echo "Something else created it during the install; it was left alone." >&2
-  elif [ "${2:-}" = move ]; then
-    printf 'To remove the old file, run:\n  sudo rm %q\n' "$1" >&2
-    printf 'If that is refused too, unlock it first:\n  sudo chattr -i %q\n' "$1" >&2
-  else
-    echo "See the error above and fix it." >&2
-  fi
-  echo "Then run the installer again." >&2
-  exit 1
-}
-mkd() {
-  [ ! -d "$1" ] || return 0
-  if [ -e "$1" ] || [ -L "$1" ]; then
-    printf 'Cannot create the folder %s: something else has that name. Move it away, then run the installer again.\n' "$1" >&2
-    exit 1
-  fi
-  mkd "${1%/*}"
-  mkdir "$1" || cannot "$1"
-  record dir "$1" ""
-}
-# Puts a copy of $1 at $2 with mode $3. The previous file is moved, so that its
-# owner and mode survive, and kept until the whole install has worked.
-replace() {
-  local t=$2 w
-  [ -L "$t" ] || [ ! -d "$t" ] || cannot "$t"
-  w=$(mktemp -d "${t%/*}/.ai-stat-old.XXXXXX") || cannot "$t"
-  record file "$t" "$w"
-  { cp "$1" "$w/new" && chmod "$3" "$w/new"; } || cannot "$t"
-  ids[-1]=$(id_of "$w/new")
-  if [ -e "$t" ] || [ -L "$t" ]; then mv -T "$t" "$w/old" || cannot "$t" move; fi
-  # Never over a file that has appeared since; a skipped move leaves $w/new.
-  mv -nT "$w/new" "$t" || true
-  [ ! -e "$w/new" ] || cannot "$t" taken
-}
-url=https://github.com/livi-live/ai-stat/releases/latest/download
-for file in "$bin" ai-stat-skill.md ai-stat-skill-reference.md; do
-  for name in "$file" "$file.sha256"; do
-    curl -q -fsSL --proto '=https' --tlsv1.2 -o "$tmp/$name" "$url/$name"
-  done
-  # A checksum file that names another path would leave the download unchecked.
-  sum=$(cat "$tmp/$file.sha256")
-  [[ $sum =~ ^[0-9a-f]{64}\ [\ *](.*)$ && ${BASH_REMATCH[1]} == "$file" ]] ||
-    { echo "Unexpected contents in $file.sha256" >&2; exit 1; }
-done
-(cd "$tmp" && sha256sum -c "$bin.sha256" ai-stat-skill.md.sha256 ai-stat-skill-reference.md.sha256)
-mkd "$HOME/.local/bin"
-replace "$tmp/$bin" "$HOME/.local/bin/ai-stat" 755
-say "Binary: installed to $HOME/.local/bin/ai-stat"
-case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) say "Note: add ~/.local/bin to your PATH." ;; esac
-new="$tmp/ai-stat-skill.md"
-ref="$tmp/ai-stat-skill-reference.md"
-put() { replace "$new" "$1/SKILL.md" 644; replace "$ref" "$1/REFERENCE.md" 644; }
-linked() { [ -L "$1" ] || [ -L "$1/SKILL.md" ] || [ -L "$1/REFERENCE.md" ]; }
-skill="$HOME/.agents/skills/ai-stat"
-ours() { grep -qs '^name: ai-stat[[:space:]]*$' "$1/SKILL.md" && grep -qs 'ai-stat --agent' "$1/SKILL.md"; }
-readable() { [ -f "$1" ] && [ -r "$1" ]; }
-complete() { readable "$1/SKILL.md" && readable "$1/REFERENCE.md"; }
-ready=yes
-why="no skill copy"
-if [ ! -e "$skill" ] && [ ! -L "$skill" ]; then
-  mkd "$skill"
-  put "$skill"
-  say "Skill: installed in $skill"
-elif linked "$skill" && complete "$skill" && ours "$skill"; then
-  say "Skill: kept your linked copy in $skill (not updated)"
-elif linked "$skill" && { ! readable "$skill/SKILL.md" || ours "$skill"; }; then
-  ready=no
-  why="the skill copy is incomplete"
-  say "Skill: incomplete. Your linked copy in $skill lacks a readable SKILL.md or REFERENCE.md; left as it is."
-  spare=$(mktemp -d "$HOME/.agents/ai-stat-skill-release.XXXXXX") || cannot "$HOME/.agents/ai-stat-skill-release"
-  record tree "$spare" ""
-  { cp "$new" "$spare/SKILL.md" && cp "$ref" "$spare/REFERENCE.md"; } ||
-    { echo "Could not write the release's skill files to $spare." >&2; exit 1; }
-  say "The release's two files are in $spare, to copy from."
-elif ! ours "$skill"; then
-  ready=no
-  say "Skill: skipped (left $skill alone, it is something else)"
-else
-  put "$skill"
-  say "Skill: installed in $skill"
-fi
-add() {
-  link="$2/skills/ai-stat"
-  if [ ! -d "$2" ]; then
-    say "$1: skipped (not found)"
-  elif [ "$ready" = no ]; then
-    say "$1: skipped ($why)"
-  elif [ "$link" -ef "$skill" ]; then
-    say "$1: skill installed"
-  elif [ ! -e "$link" ] && [ ! -L "$link" ]; then
-    mkd "$2/skills"
-    if ln -sT "$skill" "$link"; then
-      record file "$link" "" "$(id_of "$link")"
-    else
-      mkd "$link"
-      put "$link"
-    fi
-    say "$1: skill installed"
-  elif ! linked "$link" && ours "$link"; then
-    put "$link"
-    say "$1: skill installed"
-  else
-    say "$1: skipped (left $link alone)"
-  fi
-}
-add Claude "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-add Codex "${CODEX_HOME:-$HOME/.codex}"
-add Grok "${GROK_HOME:-$HOME/.grok}"
-committed=yes
-for w in "${works[@]}"; do
-  [ -z "$w" ] || { rm -f "$w/old" && rmdir "$w"; } || say "Note: an old copy is left in $w; you may delete it."
-done
-printf '%s\n' "${notes[@]}"
-)
-```
-
-**Windows** (x86-64 or ARM64, PowerShell):
-
-```powershell
-& {
-  $ErrorActionPreference = 'Stop'
-  $arch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture
-  $bin = if ("$arch" -eq 'Arm64') { 'ai-stat-windows-aarch64.exe' } else { 'ai-stat-windows-x86_64.exe' }
-  $tmp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
-  New-Item -ItemType Directory $tmp | Out-Null
-  $committed = $false
-  $journal = New-Object System.Collections.ArrayList
-  $notes = New-Object System.Collections.ArrayList
-  $say = {
-    param($line)
-    [void]$notes.Add($line)
-  }
-  $exists = {
-    param($path)
-    [bool](Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue)
-  }
-  # Only prints what to run: the installer never asks for admin rights itself.
-  $explain = {
-    param($target, $blocked, $problem)
-    $quoted = "'" + $blocked.Replace("'", "''") + "'"
-    Write-Host "Cannot replace or create $target"
-    Write-Host "  $($problem.Exception.GetBaseException().Message)"
-    Write-Host 'If a program is using it, close that program normally, then run the installer again.'
-    if ($blocked -like '*.exe') {
-      Write-Host 'If it is still running after that, you can stop it yourself:'
-      Write-Host "  Get-Process | Where-Object { `$_.Path -eq $quoted } | Stop-Process"
-    }
-    Write-Host 'If it is a permissions problem, run these yourself in an administrator PowerShell:'
-    Write-Host "  takeown /F $quoted"
-    Write-Host "  icacls $quoted /reset"
-    Write-Host 'Then run the installer again in a normal window.'
-  }
-  # For something of the wrong kind standing where a file or folder belongs.
-  $inTheWay = {
-    param($path)
-    $from = "'" + $path.Replace("'", "''") + "'"
-    $to = "'" + "$path.moved".Replace("'", "''") + "'"
-    Write-Host "Cannot replace or create $path, because something else has that name. Move it away yourself:"
-    Write-Host "  Move-Item -LiteralPath $from -Destination $to"
-    Write-Host 'Then run the installer again.'
-  }
-  $makeDir = {
-    param($path)
-    if (Test-Path -LiteralPath $path -PathType Container) { return }
-    $parent = [IO.Path]::GetDirectoryName($path)
-    if ($parent) { & $makeDir $parent }
-    try {
-      New-Item -ItemType Directory -Path $path | Out-Null
-    } catch {
-      if (& $exists $path) { & $inTheWay $path } else { & $explain $path $parent $_ }
-      throw
-    }
-    [void]$journal.Add(@{ Kind = 'dir'; Target = $path })
-  }
-  # Puts a copy of $source at $target. The previous file is renamed, so that its
-  # owner and permissions survive, and kept until the whole install has worked.
-  $replace = {
-    param($source, $target)
-    if (Test-Path -LiteralPath $target -PathType Container) {
-      & $inTheWay $target
-      throw "$target is a folder."
-    }
-    $id = [IO.Path]::GetRandomFileName()
-    $entry = @{ Kind = 'file'; Target = $target; Had = (& $exists $target); Staged = "$target.new-$id"; Backup = "$target.old-$id"; Installed = $false; Hash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash }
-    [void]$journal.Add($entry)
-    $blocked = [IO.Path]::GetDirectoryName($target)
-    try {
-      Copy-Item -LiteralPath $source -Destination $entry.Staged
-      $blocked = $target
-      if ($entry.Had) { Move-Item -LiteralPath $target -Destination $entry.Backup }
-      # Without -Force this fails if a file has appeared there since.
-      Move-Item -LiteralPath $entry.Staged -Destination $target
-      $entry.Installed = $true
-    } catch {
-      & $explain $target $blocked $_
-      throw
-    }
-  }
-  $undo = {
-    $restored = $true
-    for ($i = $journal.Count - 1; $i -ge 0; $i--) {
-      $entry = $journal[$i]
-      try {
-        if ($entry.Kind -eq 'file') {
-          # Only a file this run put there is removed, and then only if there
-          # was none before or the old one is ready to go back.
-          $back = $entry.Had -and (& $exists $entry.Backup)
-          # Nor one that no longer holds what was put there.
-          if ($entry.Installed -and ($back -or -not $entry.Had) -and (& $exists $entry.Target) -and
-              (Get-FileHash -LiteralPath $entry.Target -Algorithm SHA256).Hash -eq $entry.Hash) {
-            Remove-Item -LiteralPath $entry.Target -Force
-          }
-          # This fails, and is reported, if someone else's file is there now.
-          if ($back) { Move-Item -LiteralPath $entry.Backup -Destination $entry.Target }
-        } elseif ($entry.Kind -eq 'tree') {
-          Remove-Item -LiteralPath $entry.Target -Recurse -Force
-        } elseif (& $exists $entry.Target) {
-          # A folder or junction made here. This never deletes what is inside.
-          [IO.Directory]::Delete($entry.Target)
-        }
-      } catch {
-        $restored = $false
-        Write-Host "Could not restore $($entry.Target): $($_.Exception.GetBaseException().Message)"
-        if ($entry.Backup -and (& $exists $entry.Backup)) { Write-Host "  The previous file is $($entry.Backup)" }
-      }
-      # Apart from the restore, so that a failure here cannot skip it.
-      if ($entry.Staged -and (& $exists $entry.Staged)) {
-        try {
-          Remove-Item -LiteralPath $entry.Staged -Force
-        } catch {
-          Write-Host "Could not remove the temporary file $($entry.Staged); you may delete it."
-        }
-      }
-    }
-    $restored
-  }
-  try {
-    # Windows PowerShell 5.1 may not offer TLS 1.2 unless told to, and its
-    # progress bar slows downloads badly.
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-    $ProgressPreference = 'SilentlyContinue'
-    $url = 'https://github.com/livi-live/ai-stat/releases/latest/download'
-    foreach ($file in $bin, 'ai-stat-skill.md', 'ai-stat-skill-reference.md') {
-      foreach ($name in $file, "$file.sha256") {
-        Invoke-WebRequest -UseBasicParsing -Uri "$url/$name" -OutFile "$tmp\$name"
-      }
-    }
-    foreach ($file in $bin, 'ai-stat-skill.md', 'ai-stat-skill-reference.md') {
-      $want = (-split (Get-Content "$tmp\$file.sha256" -Raw))[0]
-      if ((Get-FileHash "$tmp\$file" -Algorithm SHA256).Hash -ne $want) { throw "Checksum mismatch: $file" }
-    }
-    $dir = "$env:LOCALAPPDATA\Programs\ai-stat"
-    & $makeDir $dir
-    & $replace "$tmp\$bin" "$dir\ai-stat.exe"
-    & $say "Binary: installed to $dir\ai-stat.exe"
-    $new = "$tmp\ai-stat-skill.md"
-    $ref = "$tmp\ai-stat-skill-reference.md"
-    $put = {
-      param($folder)
-      & $replace $new "$folder\SKILL.md"
-      & $replace $ref "$folder\REFERENCE.md"
-    }
-    $skill = "$env:USERPROFILE\.agents\skills\ai-stat"
-    $readable = {
-      param($file)
-      try {
-        [IO.File]::OpenRead((Convert-Path -LiteralPath $file -ErrorAction Stop)).Dispose()
-        $true
-      } catch { $false }
-    }
-    $ours = {
-      param($folder)
-      $md = "$folder\SKILL.md"
-      (& $readable $md) -and
-        (Select-String -LiteralPath $md -Pattern '^name: ai-stat\s*$' -Quiet) -and
-        (Select-String -LiteralPath $md -SimpleMatch 'ai-stat --agent' -Quiet)
-    }
-    $isLink = {
-      param($path)
-      [bool](Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue).LinkType
-    }
-    $linked = {
-      param($folder)
-      (& $isLink $folder) -or (& $isLink "$folder\SKILL.md") -or (& $isLink "$folder\REFERENCE.md")
-    }
-    $complete = {
-      param($folder)
-      (& $readable "$folder\SKILL.md") -and (& $readable "$folder\REFERENCE.md")
-    }
-    $ready = $true
-    $why = 'no skill copy'
-    if (-not (& $exists $skill)) {
-      & $makeDir $skill
-      & $put $skill
-      & $say "Skill: installed in $skill"
-    } elseif ((& $linked $skill) -and (& $complete $skill) -and (& $ours $skill)) {
-      & $say "Skill: kept your linked copy in $skill (not updated)"
-    } elseif ((& $linked $skill) -and (-not (& $readable "$skill\SKILL.md") -or (& $ours $skill))) {
-      $ready = $false
-      $why = 'the skill copy is incomplete'
-      & $say "Skill: incomplete. Your linked copy in $skill lacks a readable SKILL.md or REFERENCE.md; left as it is."
-      $spare = "$env:USERPROFILE\.agents\ai-stat-skill-release-$([IO.Path]::GetRandomFileName())"
-      New-Item -ItemType Directory $spare | Out-Null
-      [void]$journal.Add(@{ Kind = 'tree'; Target = $spare })
-      Copy-Item -LiteralPath $new -Destination "$spare\SKILL.md"
-      Copy-Item -LiteralPath $ref -Destination "$spare\REFERENCE.md"
-      & $say "The release's two files are in $spare, to copy from."
-    } elseif (-not (& $ours $skill)) {
-      $ready = $false
-      & $say "Skill: skipped (left $skill alone, it is something else)"
-    } else {
-      & $put $skill
-      & $say "Skill: installed in $skill"
-    }
-    foreach ($tool in 'Claude|CLAUDE_CONFIG_DIR|.claude', 'Codex|CODEX_HOME|.codex', 'Grok|GROK_HOME|.grok') {
-      $name, $var, $default = $tool -split '\|'
-      $root = [Environment]::GetEnvironmentVariable($var)
-      if (-not $root) { $root = "$env:USERPROFILE\$default" }
-      $link = "$root\skills\ai-stat"
-      $item = Get-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue
-      if (-not (Test-Path -LiteralPath $root -PathType Container)) {
-        & $say "${name}: skipped (not found)"
-      } elseif (-not $ready) {
-        & $say "${name}: skipped ($why)"
-      } elseif (-not $item) {
-        & $makeDir "$root\skills"
-        try {
-          New-Item -ItemType Junction -Path $link -Target $skill | Out-Null
-          [void]$journal.Add(@{ Kind = 'link'; Target = $link })
-        } catch {
-          & $makeDir $link
-          & $put $link
-        }
-        & $say "${name}: skill installed"
-      } elseif ($link -eq $skill -or @($item.Target)[0] -eq $skill) {
-        & $say "${name}: skill installed"
-      } elseif (-not (& $linked $link) -and (& $ours $link)) {
-        & $put $link
-        & $say "${name}: skill installed"
-      } else {
-        & $say "${name}: skipped (left $link alone)"
-      }
-    }
-    # Last step that can fail: the old files are still here to go back to.
-    if ($env:AI_STAT_NO_PATH -eq '1') {
-      & $say "PATH: not read or changed (AI_STAT_NO_PATH=1). The program is in $dir"
-    } else {
-      try {
-        # Read and written in the registry, so that %VAR% entries stay as they are.
-        $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
-        try {
-          $path = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-          $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
-          if ($key.GetValueNames() -contains 'Path') { $kind = $key.GetValueKind('Path') }
-          $entries = @($path -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')).TrimEnd('\') })
-          $added = $entries -notcontains $dir
-          if ($added) {
-            $path = (@($path, $dir) | Where-Object { $_ }) -join ';'
-            $key.SetValue('Path', $path, $kind)
-          }
-        } finally {
-          $key.Dispose()
-        }
-        if ($added) {
-          # Removing a variable that is not there tells running programs, such
-          # as Explorer, to read the environment again. One that is there is
-          # someone's own, and is left alone.
-          try {
-            $refresh = "AI_STAT_PATH_REFRESH_$PID"
-            if ($null -eq [Environment]::GetEnvironmentVariable($refresh, 'User')) {
-              [Environment]::SetEnvironmentVariable($refresh, $null, 'User')
-            }
-          } catch {}
-          & $say 'Added to your PATH; open a new terminal.'
-        }
-      } catch {
-        Write-Host "Your PATH could not be changed. To install without changing it, run `$env:AI_STAT_NO_PATH = '1', then run the installer again."
-        throw
-      }
-    }
-    $committed = $true
-    foreach ($entry in $journal) {
-      if ($entry.Kind -eq 'file' -and $entry.Had) {
-        try {
-          Remove-Item -LiteralPath $entry.Backup -Force
-        } catch {
-          & $say "Note: the old copy $($entry.Backup) could not be removed (still running?). Delete it later."
-        }
-      }
-    }
-    $notes | ForEach-Object { Write-Host $_ }
-  } catch {
-    # Not "exit", which would close your terminal.
-    $global:LASTEXITCODE = 1
-    throw
-  } finally {
-    if (-not $committed) {
-      if (& $undo) {
-        Write-Host 'Install failed: nothing is left changed.'
-      } else {
-        Write-Host 'Install failed, and not everything could be restored (see above).'
-      }
-    }
-    Remove-Item -Recurse -Force $tmp
-  }
-}
-```
 
 ## Other ways to install
 
@@ -680,7 +225,6 @@ ai-stat jobs --recount [--dry-run]
 ai-stat reserves [--json | --agent]
 ai-stat prices [--json]
 ai-stat prices --refresh [--yes]
-ai-stat migrate [--dry-run]  Copy settings and jobs from ai-usage (see below)
 ai-stat --help
 ai-stat --version
 ai-stat ... --demo           Sample data (see below)
@@ -694,7 +238,7 @@ your own usage: `ai-stat --demo`, `ai-stat --demo -v`,
 `ai-stat reserves --demo`. All the figures, names and reserve rules are made up.
 No vendor CLI is run, no log or settings file is read, and nothing is written, so
 `--save`, `job start`, `job stop`, `jobs --recount` (even with `--dry-run`),
-`prices --refresh` and `migrate` are refused. `sessions` ignores FOLDER and the id given to
+`prices --refresh` are refused. `sessions` ignores FOLDER and the id given to
 `--id`; prices are the built-in table. Help under `--demo` names example settings
 paths, not yours.
 
@@ -882,8 +426,8 @@ saved reports, and reprints them by name.
 
 **Nothing is saved automatically.** Only `job start`, `job stop`,
 `sessions --save`, `jobs --recount` (which rewrites the saved reports and job
-log, after backing them up), `prices --refresh` (once confirmed, or with `--yes`)
-and [`migrate`](#coming-from-ai-usage) write anything. All other commands, including plain `ai-stat`, `sessions` and `jobs`
+log, after backing them up) and `prices --refresh` (once confirmed, or with
+`--yes`) write anything. All other commands, including plain `ai-stat`, `sessions` and `jobs`
 without `--recount`, write nothing of their own (the CLIs they run
 [may](#privacy-and-read-only-guarantees)).
 
@@ -1157,31 +701,9 @@ When one is set, it **replaces** the usual folder; list the usual one
 (`claude main ~/.claude`) to see both. On Linux, the account selected in Omarchy's
 account switcher is followed too.
 
-## Coming from ai-usage
-
-ai-stat was called `ai-usage`. If you have settings or saved jobs under that
-name, ai-stat reads them where they are and says so on standard error. Commands
-that save jobs or prices are refused until you copy them over:
-
-```sh
-ai-stat migrate --dry-run   # show what would be copied; writes nothing
-ai-stat migrate
-```
-
-It copies the files in the `ai-usage` settings and data folders to `ai-stat`
-folders beside them. The old files stay as a backup, and a file `ai-stat` already
-has is never overwritten. Links are not copied; they are named so that you can
-copy them yourself. Settings and saved jobs are handled apart, so each is
-read from its old folder only while it has no `ai-stat` one.
-
-The installer does not remove the old program or skill. Once you no longer need
-them, delete `ai-usage` in `~/.local/bin` (Windows:
-`%LOCALAPPDATA%\Programs\ai-usage`, and its `PATH` entry) and the `ai-usage`
-folder or link in each `skills` folder, so that your agents see only one skill.
-
 ## Files it writes
 
-The files below, and the copies `migrate` makes of your settings and saved jobs.
+These are the files it writes.
 
 | What | Linux | Windows |
 |------|-------|---------|

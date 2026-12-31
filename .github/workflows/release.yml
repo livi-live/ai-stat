@@ -129,6 +129,9 @@ jobs:
           cp skill/ai-stat/REFERENCE.md release-assets/ai-stat-skill-reference.md
           (cd release-assets && sha256sum ai-stat-skill.md > ai-stat-skill.md.sha256)
           (cd release-assets && sha256sum ai-stat-skill-reference.md > ai-stat-skill-reference.md.sha256)
+          cp install.sh install.ps1 release-assets/
+          (cd release-assets && sha256sum install.sh > install.sh.sha256)
+          (cd release-assets && sha256sum install.ps1 > install.ps1.sha256)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

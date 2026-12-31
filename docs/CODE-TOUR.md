@@ -11,7 +11,7 @@ Start with `src/cli.rs`, `src/accounts.rs` and `src/sessions/model.rs`. Leave th
 | `src/main.rs`, `src/cli.rs` | Entry point and argument parsing |
 | `src/limits/` | Plan limits: `query.rs` asks the CLIs, `mod.rs` builds the table, `bar.rs` draws the progress bars |
 | `src/sessions/` | One log reader per tool, `dedupe.rs` (copied usage), `fork.rs` (Claude forks), `summary.rs` (Claude's session summary), `cost.rs` (what usage is valued at, API prices), `report.rs`, `ledger.rs` (saved reports and `jobs`), `groups.rs` (past jobs by tool, billing and model), `tracked.rs` (`job start` and `stop`) |
-| `tests/` | The built program, and the README's Linux installer (`install.rs`), run against a throw-away home folder |
+| `tests/` | The built program, and the Linux installer `install.sh` (`install.rs`), run against a throw-away home folder |
 | `src/prices.rs` | The price table and `ai-stat prices` |
 | `src/migrate.rs` | `ai-stat migrate`, and what happens until it has been run |
 | `src/settings.rs` | Display preferences from `settings.conf` |
