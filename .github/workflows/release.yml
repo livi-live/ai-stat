@@ -140,9 +140,56 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Debian packages from the Linux binaries built above, so they hold the same
+  # program as the plain downloads.
+  deb:
+    name: Debian packages
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: release-binaries
+
+      - name: Install Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+
+      - name: Install cargo-deb
+        run: cargo install cargo-deb --locked --version 3.8.0
+
+      - name: Build the .deb packages
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          mkdir -p target/release target/aarch64-unknown-linux-gnu/release release-assets
+          cp release-binaries/x86_64-unknown-linux-gnu/ai-stat-linux-x86_64 target/release/ai-stat
+          cp release-binaries/aarch64-unknown-linux-gnu/ai-stat-linux-aarch64 target/aarch64-unknown-linux-gnu/release/ai-stat
+          chmod +x target/release/ai-stat target/aarch64-unknown-linux-gnu/release/ai-stat
+          cargo deb --locked --no-build
+          cargo deb --locked --no-build --target aarch64-unknown-linux-gnu
+          mv target/debian/ai-stat_*_amd64.deb "release-assets/ai-stat_${version}_amd64.deb"
+          mv target/aarch64-unknown-linux-gnu/debian/ai-stat_*_arm64.deb "release-assets/ai-stat_${version}_arm64.deb"
+          ls -l target/debian target/aarch64-unknown-linux-gnu/debian release-assets
+          # Written from inside the folder, so the file holds a bare name.
+          (cd release-assets && sha256sum "ai-stat_${version}_amd64.deb" > "ai-stat_${version}_amd64.deb.sha256")
+          (cd release-assets && sha256sum "ai-stat_${version}_arm64.deb" > "ai-stat_${version}_arm64.deb.sha256")
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: deb
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
+
   release:
     name: Publish release
-    needs: build
+    needs: [build, deb]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

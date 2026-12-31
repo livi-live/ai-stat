@@ -1,6 +1,6 @@
 [package]
 name = "ai-stat"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 rust-version = "1.87"
 description = "On-demand AI plan limits and session token use (Claude Code, Codex, Grok)"
@@ -54,3 +54,20 @@ windows-sys = { version = "0.61", features = [
 [profile.release]
 strip = true
 lto = true
+
+# Debian packages (.deb), built by cargo-deb in the release workflow from the
+# binaries that were already built and tested there.
+[package.metadata.deb]
+maintainer = "livi-live"
+# No Debian revision, so the file is ai-stat_<version>_<arch>.deb.
+revision = ""
+# The release binaries are built on Ubuntu 24.04 and need glibc 2.39 or newer.
+depends = "libc6 (>= 2.39), libgcc-s1"
+extended-description = "Shows how much of your AI coding plan limits is left, and when each one resets."
+section = "utils"
+priority = "optional"
+assets = [
+  ["target/release/ai-stat", "usr/bin/", "755"],
+  ["README.md", "usr/share/doc/ai-stat/README.md", "644"],
+  ["LICENSE", "usr/share/doc/ai-stat/LICENSE", "644"],
+]

@@ -88,6 +88,17 @@ pipx install ai-stat-cli    # installs from PyPI
 uv tool install ai-stat-cli # installs from PyPI
 ```
 
+On Debian, Ubuntu and other systems that use `.deb` packages, download
+`ai-stat_<version>_amd64.deb` (or `_arm64.deb` on ARM64) from the
+[releases page](https://github.com/livi-live/ai-stat/releases), then install it
+(needs `sudo`):
+
+```sh
+sudo apt install ./ai-stat_<version>_amd64.deb
+```
+
+This puts the program in `/usr/bin`.
+
 The PyPI package is named `ai-stat-cli`; the command it installs is `ai-stat`.
 
 These install only the program. To add the agent skill, copy
