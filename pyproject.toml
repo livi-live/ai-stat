@@ -1,0 +1,28 @@
+# Packages the built program as a Python wheel, so that `pip`, `pipx` and `uv`
+# can install it. The version comes from Cargo.toml.
+
+[build-system]
+requires = ["maturin>=1.9.2,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "ai-stat-cli"
+dynamic = ["version"]
+description = "On-demand AI plan limits and session token use (Claude Code, Codex, Grok)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "livi-live" }]
+requires-python = ">=3.8"
+
+[project.urls]
+Repository = "https://github.com/livi-live/ai-stat"
+Homepage = "https://github.com/livi-live/ai-stat"
+
+[tool.maturin]
+bindings = "bin"
+exclude = [
+  { path = ".github/**", format = "sdist" },
+  { path = ".gitignore", format = "sdist" },
+  { path = "docs/**", format = "sdist" },
+]

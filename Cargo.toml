@@ -1,0 +1,54 @@
+[package]
+name = "ai-stat"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.87"
+description = "On-demand AI plan limits and session token use (Claude Code, Codex, Grok)"
+license = "MIT"
+authors = ["livi-live"]
+repository = "https://github.com/livi-live/ai-stat"
+homepage = "https://github.com/livi-live/ai-stat"
+readme = "README.md"
+include = [
+  "/Cargo.lock",
+  "/Cargo.toml",
+  "/LICENSE",
+  "/README.md",
+  "/src/**",
+  "/tests/**",
+  "/skill/**",
+]
+
+# Why these crates:
+#  - serde / serde_json: the standard way to read and write JSON. `preserve_order`
+#    keeps object keys in file order, so a saved job prints back unchanged.
+#  - jiff: date/time library with real time zones (the local zone and daylight
+#    saving). `tzdb-bundle-always` builds the zone database into the program, so
+#    it works on systems without one.
+#  - gethostname: the standard library has no portable host name call.
+#  - ruzstd: reads Codex's compressed logs. Pure Rust, so Windows needs no C
+#    toolchain.
+[dependencies]
+gethostname = "1"
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
+ruzstd = "0.9.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+# Platform-only dependencies, used for killing whole child process trees.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_System_Console",
+] }
+
+[profile.release]
+strip = true
+lto = true

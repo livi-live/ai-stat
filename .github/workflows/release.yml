@@ -1,0 +1,165 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    name: Check the tag against Cargo.toml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # With all history, to see whether the tagged commit is on main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check that the tagged commit is on main
+        run: |
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::The tagged commit is not on main"
+            exit 1
+          fi
+
+      - name: Compare versions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG does not match version $version in Cargo.toml"
+            exit 1
+          fi
+
+  # ARM64 is cross-compiled on x86-64 runners, which every repository has;
+  # GitHub's ARM runners have not always been open to private ones.
+  build:
+    name: Build ${{ matrix.asset }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            binary: ai-stat
+            asset: ai-stat-linux-x86_64
+            native: true
+            skill: true
+          - os: ubuntu-24.04
+            target: aarch64-unknown-linux-gnu
+            binary: ai-stat
+            asset: ai-stat-linux-aarch64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            binary: ai-stat.exe
+            asset: ai-stat-windows-x86_64.exe
+            native: true
+          # Built but not run: there is nothing here that can run it.
+          - os: windows-latest
+            target: aarch64-pc-windows-msvc
+            binary: ai-stat.exe
+            asset: ai-stat-windows-aarch64.exe
+    env:
+      # Used only when building for this target.
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add "$TARGET"
+
+      - name: Install the ARM64 Linux linker and emulator
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+
+      - name: Test
+        if: matrix.native
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo test --locked --target "$TARGET"
+
+      - name: Build
+        env:
+          TARGET: ${{ matrix.target }}
+          BINARY: ${{ matrix.binary }}
+          ASSET: ${{ matrix.asset }}
+          NATIVE: ${{ matrix.native }}
+        run: |
+          cargo build --locked --release --target "$TARGET"
+          mkdir -p release-assets
+          cp "target/$TARGET/release/$BINARY" "release-assets/$ASSET"
+          chmod +x "release-assets/$ASSET"
+          if [ "$NATIVE" = true ]; then
+            "release-assets/$ASSET" --version
+          elif [ "$TARGET" = aarch64-unknown-linux-gnu ]; then
+            qemu-aarch64 -L /usr/aarch64-linux-gnu "release-assets/$ASSET" --version
+          fi
+          # Written from inside the folder, so the file holds a bare name and
+          # `sha256sum -c` works wherever the two files are downloaded.
+          (cd release-assets && sha256sum "$ASSET" > "$ASSET.sha256")
+
+      # From one runner only, so the release gets one copy, with the line
+      # endings it has in the repository.
+      - name: Add the agent skill
+        if: matrix.skill
+        run: |
+          cp skill/ai-stat/SKILL.md release-assets/ai-stat-skill.md
+          cp skill/ai-stat/REFERENCE.md release-assets/ai-stat-skill-reference.md
+          (cd release-assets && sha256sum ai-stat-skill.md > ai-stat-skill.md.sha256)
+          (cd release-assets && sha256sum ai-stat-skill-reference.md > ai-stat-skill-reference.md.sha256)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.target }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -l release-assets
+          # A published file is never replaced: a second upload of one fails.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/*
+          else
+            gh release create "$TAG" release-assets/* --verify-tag --title "$TAG" --generate-notes
+          fi
